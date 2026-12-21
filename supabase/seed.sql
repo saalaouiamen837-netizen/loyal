@@ -1,0 +1,3 @@
+-- Synthetic development seed file.
+-- Never insert real client, case, or personal data here.
+-- Initial lawyer account is created via the guarded initial setup flow or Supabase Studio locally.

@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" role="img" aria-label="Lexi legal companion">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="120" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f3f6fb"/>
+      <stop offset="100%" stop-color="#dce6f4"/>
+    </linearGradient>
+    <linearGradient id="suitGrad" x1="30" y1="68" x2="90" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e4278"/>
+      <stop offset="100%" stop-color="#09172d"/>
+    </linearGradient>
+    <linearGradient id="faceGrad" x1="40" y1="22" x2="80" y2="66" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fde3cf"/>
+      <stop offset="100%" stop-color="#f3c7a7"/>
+    </linearGradient>
+    <linearGradient id="hairGrad" x1="35" y1="14" x2="85" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2c3e55"/>
+      <stop offset="100%" stop-color="#0f2342"/>
+    </linearGradient>
+    <linearGradient id="caseGrad" x1="78" y1="84" x2="110" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8b5a2b"/>
+      <stop offset="100%" stop-color="#5c3a1b"/>
+    </linearGradient>
+  </defs>
+
+  <circle cx="60" cy="60" r="58" fill="url(#bgGrad)" stroke="#cbd5e1" stroke-width="2"/>
+
+  <!-- Shoulders / Navy Suit -->
+  <path d="M26 112C28 84 40 74 60 74C80 74 92 84 94 112H26Z" fill="url(#suitGrad)"/>
+
+  <!-- White Shirt V-neck -->
+  <polygon points="48,74 60,98 72,74" fill="#ffffff"/>
+
+  <!-- Tie -->
+  <polygon points="57,76 63,76 62,82 58,82" fill="#1e4278"/>
+  <polygon points="58,82 62,82 64,96 60,101 56,96" fill="#0f2342"/>
+
+  <!-- Suit Lapels -->
+  <polygon points="48,74 42,88 53,94" fill="#16325c"/>
+  <polygon points="72,74 78,88 67,94" fill="#16325c"/>
+
+  <!-- Neck -->
+  <rect x="53" y="62" width="14" height="14" rx="5" fill="#f3c7a7"/>
+
+  <!-- Head -->
+  <ellipse cx="60" cy="45" rx="20" ry="22" fill="url(#faceGrad)"/>
+
+  <!-- Hair -->
+  <path d="M39 42C39 24 49 17 61 17C73 17 82 25 81 41C77 32 70 29 60 29C50 29 44 33 39 42Z" fill="url(#hairGrad)"/>
+
+  <!-- Glasses (intelligent look) -->
+  <rect x="44" y="40" width="13" height="10" rx="3" stroke="#0f2342" stroke-width="2" fill="#ffffff" fill-opacity="0.25"/>
+  <rect x="63" y="40" width="13" height="10" rx="3" stroke="#0f2342" stroke-width="2" fill="#ffffff" fill-opacity="0.25"/>
+  <line x1="57" y1="45" x2="63" y2="45" stroke="#0f2342" stroke-width="2"/>
+
+  <!-- Eyes -->
+  <circle cx="50.5" cy="45" r="2.2" fill="#0f172a"/>
+  <circle cx="69.5" cy="45" r="2.2" fill="#0f172a"/>
+  <circle cx="51.2" cy="44.2" r="0.7" fill="#ffffff"/>
+  <circle cx="70.2" cy="44.2" r="0.7" fill="#ffffff"/>
+
+  <!-- Friendly Smile -->
+  <path d="M53 55C56 58 64 58 67 55" stroke="#9a5b3c" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- Small Legal Briefcase -->
+  <rect x="81" y="87" width="26" height="19" rx="3" fill="url(#caseGrad)" stroke="#3e2712" stroke-width="1.5"/>
+  <path d="M89 87V83C89 81.8 89.8 81 91 81H97C98.2 81 99 81.8 99 83V87" stroke="#3e2712" stroke-width="2" fill="none"/>
+  <rect x="92" y="94" width="4" height="3" rx="0.5" fill="#e2b857"/>
+</svg>
