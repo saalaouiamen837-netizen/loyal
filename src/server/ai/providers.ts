@@ -1,4 +1,8 @@
-export type AiProviderId = "local_ollama" | "groq_free" | "huggingface_free";
+export type AiProviderId =
+  | "local_ollama"
+  | "groq_free"
+  | "huggingface_free"
+  | "openrouter_free";
 export type AiProviderTier = "local" | "free_external" | "paid_disabled";
 
 export interface AiProviderDescriptor {
@@ -33,6 +37,7 @@ export function listAvailableProviders(): AiProviderDescriptor[] {
   const ollamaModel = process.env.OLLAMA_MODEL?.trim() || "qwen2.5:7b";
   const groqKey = process.env.GROQ_FREE_API_KEY?.trim();
   const hfToken = process.env.HUGGINGFACE_FREE_TOKEN?.trim();
+  const openRouterKey = process.env.OPENROUTER_FREE_API_KEY?.trim();
 
   return [
     {
@@ -61,6 +66,15 @@ export function listAvailableProviders(): AiProviderDescriptor[] {
       requiresExternalConsent: true,
       costLabel: "$0 (Free Inference Tier)",
       limitsNote: "Strict rate limits & cold-start latency; requires explicit privacy consent.",
+    },
+    {
+      id: "openrouter_free",
+      tier: "free_external",
+      model: process.env.OPENROUTER_MODEL?.trim() || "openrouter/free",
+      configured: Boolean(openRouterKey),
+      requiresExternalConsent: true,
+      costLabel: "$0 (Free Router Tier)",
+      limitsNote: "Free-only models (no card required); strict rate limits & requires explicit privacy consent.",
     },
   ];
 }
@@ -195,6 +209,50 @@ export async function generateAiCompletion(
     return {
       provider: "groq_free",
       model: provider.model,
+      content: json.choices?.[0]?.message?.content?.trim() || "",
+      tokensIn: json.usage?.prompt_tokens ?? 0,
+      tokensOut: json.usage?.completion_tokens ?? 0,
+    };
+  }
+
+  if (provider.id === "openrouter_free") {
+    const orKey = process.env.OPENROUTER_FREE_API_KEY!.trim();
+    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${orKey}`,
+        "X-Title": "LexOffice AI",
+      },
+      body: JSON.stringify({
+        model: provider.model,
+        max_tokens: 1200,
+        temperature: 0.2,
+        messages: [
+          { role: "system", content: req.systemPrompt },
+          ...req.messages,
+        ],
+      }),
+      signal: AbortSignal.timeout(45_000),
+    });
+
+    if (!res.ok) {
+      throw new Error(
+        res.status === 429
+          ? "OpenRouter free-tier rate limit reached. Your draft is preserved; please retry shortly."
+          : `OpenRouter free-tier error (${res.status}).`
+      );
+    }
+
+    const json = (await res.json()) as {
+      model?: string;
+      choices?: Array<{ message?: { content?: string } }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+
+    return {
+      provider: "openrouter_free",
+      model: json.model || provider.model,
       content: json.choices?.[0]?.message?.content?.trim() || "",
       tokensIn: json.usage?.prompt_tokens ?? 0,
       tokensOut: json.usage?.completion_tokens ?? 0,

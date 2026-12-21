@@ -22,7 +22,7 @@ const chatPayloadSchema = z.object({
   caseId: z.string().uuid().optional().nullable(),
   documentId: z.string().uuid().optional().nullable(),
   preferredProvider: z
-    .enum(["local_ollama", "groq_free", "huggingface_free"])
+    .enum(["local_ollama", "groq_free", "huggingface_free", "openrouter_free"])
     .optional(),
   allowExternalFreeProvider: z.boolean().default(false),
 });
