@@ -56,7 +56,7 @@ export function listAvailableProviders(): AiProviderDescriptor[] {
     {
       id: "huggingface_free",
       tier: "free_external",
-      model: "Qwen/Qwen2.5-7B-Instruct",
+      model: process.env.HUGGINGFACE_MODEL?.trim() || "Qwen/Qwen3.5-9B",
       configured: Boolean(hfToken),
       requiresExternalConsent: true,
       costLabel: "$0 (Free Inference Tier)",
@@ -204,7 +204,7 @@ export async function generateAiCompletion(
   // huggingface_free
   const hfToken = process.env.HUGGINGFACE_FREE_TOKEN!.trim();
   const res = await fetch(
-    `https://api-inference.huggingface.co/models/${provider.model}/v1/chat/completions`,
+    "https://router.huggingface.co/v1/chat/completions",
     {
       method: "POST",
       headers: {
@@ -228,7 +228,9 @@ export async function generateAiCompletion(
     throw new Error(
       res.status === 429
         ? "HuggingFace free-tier rate limit reached. Your draft is preserved."
-        : `HuggingFace free-tier error (${res.status}).`
+        : res.status === 402
+          ? "HuggingFace now requires card/credits for Inference Providers (402). Use Groq free tier (no card required) or local Ollama."
+          : `HuggingFace free-tier error (${res.status}).`
     );
   }
 
