@@ -8,6 +8,15 @@ import type { ClientRow } from "@/server/clients/queries";
 import type { CaseRow } from "@/server/cases/queries";
 import { saveDictationNoteAction } from "@/server/dictation/actions";
 import type { ActionResult } from "@/server/auth/require-user";
+import {
+  createEmptyDictationState,
+  processDictationTranscript,
+  serializeToEditorHtml,
+  serializeToMarkdown,
+  serializeToPlainText,
+  type DictationDocumentState,
+  type DictationSegment,
+} from "@/lib/dictation/commands";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
@@ -51,7 +60,6 @@ interface SpeechRecognitionLike {
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
 const initialSaveState: ActionResult = { status: "idle" };
-
 const emptySubscribe = () => () => {};
 
 function getSpeechSupportSnapshot(): boolean {
@@ -61,6 +69,77 @@ function getSpeechSupportSnapshot(): boolean {
     webkitSpeechRecognition?: SpeechRecognitionCtor;
   };
   return Boolean(win.SpeechRecognition ?? win.webkitSpeechRecognition);
+}
+
+function collectLineSegments(node: Node, inheritedBold: boolean, out: DictationSegment[]) {
+  if (node.nodeType === Node.TEXT_NODE) {
+    const text = node.textContent ?? "";
+    if (!text) return;
+    const prev = out[out.length - 1];
+    if (prev && prev.bold === inheritedBold) {
+      prev.text += text;
+    } else {
+      out.push({ text, bold: inheritedBold });
+    }
+    return;
+  }
+
+  if (node.nodeType === Node.ELEMENT_NODE) {
+    const el = node as HTMLElement;
+    const tag = el.tagName.toUpperCase();
+    const isBold =
+      inheritedBold ||
+      tag === "STRONG" ||
+      tag === "B" ||
+      el.style.fontWeight === "bold" ||
+      Number(el.style.fontWeight) >= 700;
+
+    for (const child of Array.from(el.childNodes)) {
+      collectLineSegments(child, isBold, out);
+    }
+  }
+}
+
+function parseEditorDomToState(
+  root: HTMLElement,
+  isBoldActive: boolean
+): DictationDocumentState {
+  const lines: DictationSegment[][] = [];
+  const children = Array.from(root.childNodes);
+
+  if (children.length === 0) {
+    return { lines: [[]], isBoldActive };
+  }
+
+  let inlineBuffer: DictationSegment[] = [];
+
+  for (const child of children) {
+    if (child.nodeType === Node.ELEMENT_NODE) {
+      const tag = (child as HTMLElement).tagName.toUpperCase();
+      if (tag === "DIV" || tag === "P") {
+        if (inlineBuffer.length > 0) {
+          lines.push(inlineBuffer);
+          inlineBuffer = [];
+        }
+        const segs: DictationSegment[] = [];
+        collectLineSegments(child, false, segs);
+        lines.push(segs);
+        continue;
+      }
+      if (tag === "BR") {
+        lines.push(inlineBuffer);
+        inlineBuffer = [];
+        continue;
+      }
+    }
+    collectLineSegments(child, false, inlineBuffer);
+  }
+
+  if (inlineBuffer.length > 0 || lines.length === 0) {
+    lines.push(inlineBuffer);
+  }
+
+  return { lines, isBoldActive };
 }
 
 export function DictationWorkspace({
@@ -75,9 +154,10 @@ export function DictationWorkspace({
   const t = getExtraFeaturesLabels(locale).dictation;
   const t3 = getPhase3Labels(locale);
 
-  const [speechLang, setSpeechLang] = useState<"ar" | "fr">(locale);
   const [docTitle, setDocTitle] = useState<string>(t.docTitleDefault);
-  const [editorText, setEditorText] = useState("");
+  const [plainText, setPlainText] = useState("");
+  const [markdownText, setMarkdownText] = useState("");
+  const [isBoldActive, setIsBoldActive] = useState(false);
   const [interimText, setInterimText] = useState("");
   const [status, setStatus] = useState<DictationStatus>("ready");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -94,6 +174,8 @@ export function DictationWorkspace({
     initialSaveState
   );
 
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const stateRef = useRef<DictationDocumentState>(createEmptyDictationState());
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const shouldKeepListeningRef = useRef(false);
 
@@ -103,6 +185,33 @@ export function DictationWorkspace({
       recognitionRef.current?.stop();
     };
   }, []);
+
+  function syncFromState(nextState: DictationDocumentState, updateDom: boolean) {
+    stateRef.current = nextState;
+    setIsBoldActive(nextState.isBoldActive);
+    setPlainText(serializeToPlainText(nextState));
+    setMarkdownText(serializeToMarkdown(nextState));
+    if (updateDom && editorRef.current) {
+      editorRef.current.innerHTML = serializeToEditorHtml(nextState);
+    }
+  }
+
+  function handleEditorInput() {
+    if (!editorRef.current) return;
+    const parsed = parseEditorDomToState(editorRef.current, stateRef.current.isBoldActive);
+    syncFromState(parsed, false);
+  }
+
+  function toggleBoldMode() {
+    const nextBold = !stateRef.current.isBoldActive;
+    const nextState: DictationDocumentState = {
+      ...stateRef.current,
+      isBoldActive: nextBold,
+    };
+    stateRef.current = nextState;
+    setIsBoldActive(nextBold);
+    editorRef.current?.focus();
+  }
 
   function startDictation() {
     setErrorMsg(null);
@@ -121,7 +230,8 @@ export function DictationWorkspace({
     setStatus("requesting_permission");
 
     const recognition = new RecognitionCtor();
-    recognition.lang = speechLang === "fr" ? "fr-FR" : "ar-TN";
+    // Arabic only per transcription rules
+    recognition.lang = "ar-TN";
     recognition.continuous = true;
     recognition.interimResults = true;
     shouldKeepListeningRef.current = true;
@@ -148,10 +258,11 @@ export function DictationWorkspace({
       setInterimText(interim.trim());
 
       if (finalChunk.trim()) {
-        setEditorText((prev) => {
-          const base = prev.trimEnd();
-          return base ? `${base}\n${finalChunk.trim()}` : finalChunk.trim();
-        });
+        const baseState = editorRef.current
+          ? parseEditorDomToState(editorRef.current, stateRef.current.isBoldActive)
+          : stateRef.current;
+        const nextState = processDictationTranscript(baseState, finalChunk.trim());
+        syncFromState(nextState, true);
       }
     };
 
@@ -207,15 +318,15 @@ export function DictationWorkspace({
   }
 
   function handleClear() {
-    if (!editorText.trim()) return;
+    if (!plainText.trim()) return;
     if (window.confirm(t.clearConfirm)) {
-      setEditorText("");
+      syncFromState(createEmptyDictationState(), true);
       setInterimText("");
     }
   }
 
   async function handleExportPdf() {
-    if (!editorText.trim() || pdfLoading) return;
+    if (!markdownText.trim() || pdfLoading) return;
     setPdfLoading(true);
     setErrorMsg(null);
     try {
@@ -224,8 +335,8 @@ export function DictationWorkspace({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: docTitle.trim() || t.docTitleDefault,
-          content: editorText,
-          locale: speechLang,
+          content: markdownText,
+          locale: "ar",
         }),
       });
       if (!res.ok) {
@@ -290,45 +401,44 @@ export function DictationWorkspace({
               <Badge variant={isActiveRecording ? "navy" : "outline"}>
                 {t.states[status]}
               </Badge>
+
+              <button
+                type="button"
+                onClick={toggleBoldMode}
+                aria-pressed={isBoldActive}
+                className={`px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors ${
+                  isBoldActive
+                    ? "bg-black text-white border-black"
+                    : "bg-surface border-border text-foreground hover:bg-surface-muted"
+                }`}
+              >
+                B — {isBoldActive ? t.boldActiveLabel : t.boldToggleLabel}
+              </button>
             </div>
 
             <div className="flex items-center gap-2">
               <span className="text-xs font-medium text-foreground-muted">
                 {t.langLabel}:
               </span>
-              <div className="inline-flex rounded-lg border border-border bg-surface-muted p-0.5 text-xs">
-                <button
-                  type="button"
-                  disabled={isActiveRecording}
-                  onClick={() => setSpeechLang("ar")}
-                  className={`px-3 py-1.5 rounded-md font-medium cursor-pointer ${
-                    speechLang === "ar"
-                      ? "bg-navy-900 text-white"
-                      : "text-foreground-muted"
-                  }`}
-                >
-                  {t.langAr}
-                </button>
-                <button
-                  type="button"
-                  disabled={isActiveRecording}
-                  onClick={() => setSpeechLang("fr")}
-                  className={`px-3 py-1.5 rounded-md font-medium cursor-pointer ${
-                    speechLang === "fr"
-                      ? "bg-navy-900 text-white"
-                      : "text-foreground-muted"
-                  }`}
-                >
-                  {t.langFr}
-                </button>
-              </div>
+              <Badge variant="navy">{t.langArOnly}</Badge>
+            </div>
+          </div>
+
+          {/* Voice Shortcuts Reference */}
+          <div className="rounded-lg border border-border bg-surface-muted/60 px-4 py-3 text-xs text-foreground space-y-1">
+            <p className="font-semibold text-navy-950">{t.shortcutsTitle}</p>
+            <div className="flex flex-wrap gap-x-6 gap-y-1 text-foreground-muted">
+              <span>{t.shortcutR}</span>
+              <span>{t.shortcutI}</span>
+              <span>{t.shortcutM}</span>
             </div>
           </div>
 
           {/* Live Interim Transcription */}
           {interimText && (
             <div
-              dir={speechLang === "ar" ? "rtl" : "ltr"}
+              dir="rtl"
+              lang="ar"
               className="rounded-lg border border-navy-100 bg-navy-50 p-3 text-xs text-navy-900"
             >
               <span className="font-semibold">{t.liveTranscriptLabel}: </span>
@@ -336,7 +446,7 @@ export function DictationWorkspace({
             </div>
           )}
 
-          {/* Title & Editable Textarea */}
+          {/* Title & Rich Editable Workspace */}
           <Input
             id="dictationTitle"
             value={docTitle}
@@ -351,16 +461,29 @@ export function DictationWorkspace({
             >
               {t.editorLabel}
             </label>
-            <textarea
-              id="dictationEditor"
-              dir={speechLang === "ar" ? "rtl" : "ltr"}
-              lang={speechLang}
-              rows={12}
-              value={editorText}
-              onChange={(e) => setEditorText(e.target.value)}
-              placeholder={t.editorPlaceholder}
-              className="w-full p-4 rounded-xl border border-border bg-surface text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-navy-700"
-            />
+            <div className="relative">
+              {!plainText && (
+                <div
+                  dir="rtl"
+                  className="pointer-events-none absolute inset-x-4 top-4 text-sm text-foreground-muted/70"
+                >
+                  {t.editorPlaceholder}
+                </div>
+              )}
+              <div
+                id="dictationEditor"
+                ref={editorRef}
+                role="textbox"
+                aria-multiline="true"
+                aria-label={t.editorLabel}
+                contentEditable
+                suppressContentEditableWarning
+                dir="rtl"
+                lang="ar"
+                onInput={handleEditorInput}
+                className="min-h-[260px] w-full p-4 rounded-xl border border-border bg-surface text-sm leading-relaxed text-foreground focus:outline-none focus:ring-2 focus:ring-navy-700 whitespace-pre-wrap"
+              />
+            </div>
           </div>
 
           {/* Action Buttons */}
@@ -370,9 +493,9 @@ export function DictationWorkspace({
                 type="button"
                 variant="secondary"
                 size="sm"
-                disabled={!editorText.trim()}
+                disabled={!plainText.trim()}
                 onClick={() => {
-                  void navigator.clipboard?.writeText(editorText);
+                  void navigator.clipboard?.writeText(plainText);
                   setCopied(true);
                   setTimeout(() => setCopied(false), 1500);
                 }}
@@ -383,7 +506,7 @@ export function DictationWorkspace({
                 type="button"
                 variant="ghost"
                 size="sm"
-                disabled={!editorText.trim()}
+                disabled={!plainText.trim()}
                 onClick={handleClear}
               >
                 {t.clearBtn}
@@ -392,7 +515,7 @@ export function DictationWorkspace({
 
             <Button
               type="button"
-              disabled={!editorText.trim() || pdfLoading}
+              disabled={!plainText.trim() || pdfLoading}
               onClick={() => void handleExportPdf()}
             >
               {pdfLoading ? t.exportingPdf : t.exportPdfBtn}
@@ -410,7 +533,7 @@ export function DictationWorkspace({
             <ActionFeedback state={saveState} />
             <input type="hidden" name="locale" value={locale} />
             <input type="hidden" name="title" value={docTitle} />
-            <input type="hidden" name="content" value={editorText} />
+            <input type="hidden" name="content" value={plainText} />
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
               <div className="space-y-1.5">
@@ -446,9 +569,9 @@ export function DictationWorkspace({
               <Button
                 type="submit"
                 variant="secondary"
-                disabled={savePending || !editorText.trim()}
+                disabled={savePending || !plainText.trim()}
               >
-                {t.saveBtn}
+                {savePending ? t3.saving : t.saveBtn}
               </Button>
             </div>
           </form>
